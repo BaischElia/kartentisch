@@ -259,6 +259,77 @@ describe('Rundenablauf', () => {
   });
 });
 
+describe('Jetonkauf', () => {
+  it('startet ohne Guthaben am Kassenfenster', () => {
+    const g = new Game();
+    expect(g.phase).toBe('buyin');
+    expect(g.bankroll).toBe(0);
+    expect(g.canDeal).toBe(false);
+  });
+
+  it('setzt nach dem Kauf das Guthaben und eroeffnet die Einsatzphase', () => {
+    const g = new Game();
+    expect(g.buyIn(500)).toBe(true);
+    expect(g.bankroll).toBe(500);
+    expect(g.bet).toBe(0);
+    expect(g.phase).toBe('betting');
+  });
+
+  it('lehnt einen Kauf ausserhalb der Kaufphase ab', () => {
+    const g = new Game();
+    g.buyIn(500);
+    expect(g.buyIn(500)).toBe(false);
+    expect(g.bankroll).toBe(500);
+  });
+
+  it('bietet nur positive Betraege an', () => {
+    const g = new Game();
+    expect(g.buyIn(0)).toBe(false);
+    expect(g.buyIn(-100)).toBe(false);
+    expect(g.phase).toBe('buyin');
+    for (const amount of g.buyInOptions) expect(amount).toBeGreaterThan(0);
+  });
+
+  it('nimmt einen einzelnen Jeton wieder vom Einsatzfeld', () => {
+    const g = new Game();
+    g.buyIn(500);
+    g.addToBet(25);
+    g.addToBet(5);
+    expect(g.bet).toBe(30);
+    expect(g.removeFromBet(5)).toBe(5);
+    expect(g.bet).toBe(25);
+    // Mehr als gesetzt ist, laesst sich nicht zurueckholen.
+    expect(g.removeFromBet(100)).toBe(0);
+    expect(g.bet).toBe(25);
+  });
+
+  it('schickt den Spieler bei leerem Guthaben zurueck ans Kassenfenster', () => {
+    const g = new Game();
+    g.buyIn(200);
+    g.setBet(200);
+    g.stackShoe([c('K'), c('9'), c('6'), c('8'), c('3')]);
+    g.deal();
+    for (let i = 0; i < 12; i++) g.update(0.5);
+    g.act('stand');
+    settle(g);
+    expect(g.bankroll).toBe(0);
+    expect(g.phase).toBe('buyin');
+  });
+
+  it('aendert Hausregeln nur ausserhalb einer laufenden Runde', () => {
+    const g = new Game({ bankroll: 500 });
+    expect(g.setRules({ hitSoft17: true })).toBe(true);
+    expect(g.rules.hitSoft17).toBe(true);
+    g.setBet(10);
+    g.stackShoe([c('9'), c('5'), c('7'), c('8'), c('4')]);
+    g.deal();
+    for (let i = 0; i < 12; i++) g.update(0.5);
+    expect(g.phase).toBe('playerTurn');
+    expect(g.setRules({ surrender: true })).toBe(false);
+    expect(g.rules.surrender).toBe(false);
+  });
+});
+
 describe('Basic Strategy', () => {
   const always = () => true;
 

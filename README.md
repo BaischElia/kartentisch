@@ -62,36 +62,39 @@ behandelt der Browser die Seite als sicheren Kontext.
 | -------------------- | -------------------------------------------------- |
 | Linker Stick         | Laufen und seitwaerts treten (nur im Stehen)        |
 | Rechter Stick links/rechts | Drehen (Sprungdrehung, 30 Grad je Schritt)    |
-| Auf den Filz klopfen | Aktionsfeld ausloesen (Karte, Stehen, ...)          |
-| Linkes Handgelenk drehen | Einstellungsmenue am Unterarm oeffnen           |
+| Auf ein Tischfeld klopfen | Aktion ausloesen                               |
+| Jetonstapel antippen | Einen Jeton aufs Einsatzfeld legen                  |
+| Y / B                | Armmenue auf- und zuklappen                         |
+| Linkes Handgelenk drehen | Armmenue einblenden, ohne Taste                 |
 | X / A                | Hinsetzen bzw. aufstehen                            |
-| Trigger              | Knopf am Bedienfeld oder Armmenue druecken          |
+| Trigger              | Auf ein Feld oder das Armmenue zeigen und ausloesen |
 | Grip / Squeeze       | Sitzposition neu zentrieren                         |
 
-**Aktionen auf dem Filz.** Vor den eigenen Karten liegt ein Streifen mit
-beschrifteten Feldern. Man loest sie aus, indem man mit der Hand von oben
-hineinfaehrt und nach unten tippt - also auf den Filz klopft, wie am echten
-Tisch. Beim Ueberfahren und beim Treffer gibt der Controller einen kurzen
-Impuls; ohne diese Rueckmeldung trifft man in VR nur raten. Welche Felder
-liegen, haengt an der Phase: Chipwerte und "Geben" beim Einsatz, dann Karte,
-Stehen, Doppeln und Teilen.
+**Alles liegt auf dem Tisch.** Eine Tafel, die vor einem in der Luft schwebt,
+verdeckt genau das, worauf man schaut. Deshalb gibt es keine: Vor dem Platz
+liegt eine flach geneigte Statusleiste an der Tischkante (Guthaben, Einsatz,
+Handwerte, Shoe und was gerade passiert), dahinter flach auf dem Filz die
+Aktionsfelder. Man loest ein Feld aus, indem man von oben hineinfaehrt und
+nach unten tippt - also auf den Filz klopft, wie am echten Tisch. Zeigen mit
+dem Strahl geht genauso. Ueberfahren und Treffer geben je einen kurzen
+Vibrationsimpuls; ohne diese Rueckmeldung trifft man in VR nur raten.
 
-**Menue am Unterarm.** Dreht man das linke Handgelenk zu sich, blendet sich
-ueber dem Arm eine Tafel ein - wie der Blick auf eine Armbanduhr. Darin:
-aufstehen oder hinsetzen, zentrieren, Drehart (Sprung oder stufenlos),
-Tunnelblick, Laufgeschwindigkeit, Qualitaetsstufe und Sitzplatz. Bedient wird
-sie mit dem Strahl der anderen Hand. Dreht man den Arm weg, verschwindet sie.
+Jedes Feld traegt eine zweite Zeile, die sagt, was der Zug konkret bedeutet -
+"auf 40, eine Karte" statt nur "Doppeln". Der von der Basic Strategy
+empfohlene Zug bekommt einen blauen Rahmen; das laesst sich im Armmenue
+abschalten.
 
-Beim Betreten der Session sitzt man am Tisch. Das Rig misst die reale
-Kopfpose und verschiebt sich so, dass der Kopf auf der Sitzposition liegt und
-der Blick zum Dealer zeigt. Dadurch ist es egal, wo und wie hoch man in der
-Realitaet sitzt. Wer aufsteht, bewegt sich frei durch die Lounge; Waende und
-Tischplatte sind dabei undurchdringlich.
+**Jetons.** Zu Beginn kauft man am Tisch Jetons. Danach liegen sie wirklich
+vor einem, nach Stueckelung sortiert im eigenen Tablett. Ein Einsatz entsteht,
+indem man einen Stapel antippt - der oberste Jeton wandert aufs Einsatzfeld.
+Ist das Guthaben aufgebraucht, geht es zurueck ans Kassenfenster.
 
-Beim Laufen blendet ein Tunnelblick die Peripherie ab. Das mindert
-Reisekrankheit und laesst sich in `xr/Locomotion.ts` ueber
-`DEFAULT_LOCOMOTION` abschalten, ebenso wie die Sprungdrehung zugunsten einer
-stufenlosen Drehung.
+**Menue am Unterarm.** Y bzw. B klappt es auf; alternativ reicht es, das linke
+Handgelenk zu sich zu drehen wie beim Blick auf eine Armbanduhr. Vier Reiter:
+Komfort (Stehen, Zentrieren, Drehart, Sprungwinkel, Tunnelblick, Tempo),
+Tisch (Strategie-Tipp, S17/H17, Aufgeben, Versicherung, Sitzplatz), Leute
+(Anzahl Mitspieler, Reaktionen, Namensschilder) und Bild (Qualitaetsstufe).
+Bedient wird es mit dem Strahl der anderen Hand.
 
 **Desktop-Fallback**
 
@@ -104,7 +107,9 @@ stufenlosen Drehung.
 | `H` / `S`     | Karte / Stehen                           |
 | `D` / `T`     | Verdoppeln / Teilen                      |
 | `Y` / `N`     | Versicherung annehmen / ablehnen         |
-| `E` / `Q`     | Einsatz +25 / Einsatz loeschen           |
+| `B`           | 500 Jetons kaufen                        |
+| `E` / `Q`     | Jeton 25 setzen / Einsatz zuruecknehmen  |
+| `M`           | Armmenue auf/zu                          |
 | `P`           | Performance-Overlay ein/aus              |
 | `R`           | Recenter                                 |
 | `1`-`5`       | Sitzplatz wechseln                       |

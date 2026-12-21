@@ -25,10 +25,10 @@ import { Game } from './core/game';
 import { buildCardAtlas } from './objects/CardAtlas';
 import { GameView } from './objects/GameView';
 import { DEFAULT_SEAT_INDEX } from './objects/handLayout';
-import { TablePanel, hintText, type PanelAction } from './ui/TablePanel';
-import { WristMenu } from './ui/WristMenu';
+import { WristMenu, type TableSettings } from './ui/WristMenu';
 import { Pointer } from './ui/Pointer';
-import { FeltControls, type FeltAction } from './objects/FeltControls';
+import { FeltConsole, type ConsoleAction } from './objects/FeltConsole';
+import { ChipRack } from './objects/ChipRack';
 
 /** Wiederverwendeter Puffer – im Loop darf nichts allokiert werden. */
 const _handPos = new Vector3();
@@ -59,12 +59,12 @@ export class App {
 
   private readonly game: Game;
   private readonly view: GameView;
-  private readonly panel: TablePanel;
-  private readonly felt: FeltControls;
+  private readonly console: FeltConsole;
+  private readonly rack: ChipRack;
   private readonly wrist: WristMenu;
   private readonly pointer: Pointer;
-  /** Zuletzt hervorgehobenes Filzfeld – Wechsel löst eine Vibration aus. */
-  private lastFeltHover: string | null = null;
+  /** Zuletzt hervorgehobenes Feld – ein Wechsel löst eine Vibration aus. */
+  private lastHover: string | null = null;
 
   /** Beim nächsten Frame mit gültiger XR-Pose neu zentrieren. */
   private recenterPending = false;
@@ -112,22 +112,29 @@ export class App {
     this.scene.add(this.room.root, this.table.root, this.lighting.root);
 
     // --- Spiel -----------------------------------------------------------------
-    this.game = new Game({ bankroll: 500 });
+    // Ohne Startguthaben: die Sitzung beginnt am Kassenfenster.
+    this.game = new Game();
     const atlas = buildCardAtlas(q.textureScale, anisotropy);
     this.view = new GameView(this.game, atlas, this.rig.currentSeat);
     this.scene.add(this.view.root);
 
-    this.panel = new TablePanel(this.game, q.textureScale);
-    this.panel.placeAt(this.rig.currentSeat);
-    this.scene.add(this.panel.root);
+    // Die gesamte Bedienung liegt auf dem Tisch, nichts schwebt im Blickfeld.
+    this.console = new FeltConsole(this.game, q.textureScale);
+    this.console.placeAt(this.rig.currentSeat);
+    this.scene.add(this.console.root);
 
-    // Aktionsfelder auf dem Filz: antippen bzw. klopfen statt zeigen.
-    this.felt = new FeltControls(this.game, q.textureScale);
-    this.felt.placeAt(this.rig.currentSeat);
-    this.scene.add(this.felt.root);
+    // Eigenes Jeton-Tablett: Einsätze entstehen durch Antippen der Stapel.
+    this.rack = new ChipRack();
+    this.rack.placeAt(this.rig.currentSeat);
+    this.scene.add(this.rack.root);
+    // Das Tablett zeigt immer nur, was NICHT auf dem Einsatzfeld liegt,
+    // sonst wären dieselben Jetons zweimal zu sehen.
+    this.game.events.on('bankrollChanged', () => this.syncRack());
+    this.game.events.on('betChanged', () => this.syncRack());
+    this.game.events.on('phaseChanged', () => this.syncRack());
 
     this.game.events.on('message', (p) => {
-      this.panel.setMessage(p.text);
+      this.console.setMessage(p.text);
       this.messageTimer = 4;
     });
 
@@ -151,9 +158,11 @@ export class App {
           this.recenterPending = true;
         },
         seatIndex: () => this.rig.currentSeat.index,
+        onTableChange: (t) => this.applyTableSettings(t),
       },
       q.textureScale,
     );
+    this.applyTableSettings(this.wrist.table);
     this.attachWristMenu();
 
     this.desktop = new DesktopControls(this.camera, this.renderer);
@@ -242,11 +251,19 @@ export class App {
         return;
       case '+':
       case 'e':
-        this.runAction({ kind: 'bet', amount: 25 });
+        // Am Desktop ersetzt das den Griff ins Jeton-Tablett.
+        this.placeChip(25);
         return;
       case '-':
       case 'q':
         this.runAction({ kind: 'clearBet' });
+        return;
+      case 'b':
+        // Jetons kaufen, solange noch keine im Tablett liegen.
+        this.runAction({ kind: 'buyIn', amount: 500 });
+        return;
+      case 'm':
+        this.wrist.toggle();
         return;
       default:
         break;
@@ -271,8 +288,8 @@ export class App {
     if (index < 0 || index >= SEATS.length) return;
     this.rig.setSeat(index);
     this.view.setSeat(this.rig.currentSeat);
-    this.panel.placeAt(this.rig.currentSeat);
-    this.felt.placeAt(this.rig.currentSeat);
+    this.console.placeAt(this.rig.currentSeat);
+    this.rack.placeAt(this.rig.currentSeat);
     if (this.renderer.xr.isPresenting) {
       this.recenterPending = true;
     } else {
@@ -282,10 +299,10 @@ export class App {
   }
 
   /** Eine Panel- oder Tastatureingabe ausführen. */
-  private runAction(action: PanelAction): void {
+  private runAction(action: ConsoleAction): void {
     switch (action.kind) {
-      case 'bet':
-        this.game.addToBet(action.amount);
+      case 'buyIn':
+        this.game.buyIn(action.amount);
         break;
       case 'clearBet':
         this.game.clearBet();
@@ -299,61 +316,73 @@ export class App {
       case 'insurance':
         this.game.resolveInsurance(action.take);
         break;
-      case 'hint':
-        this.panel.setHint(hintText(this.game));
-        break;
-      case 'toggleStance':
-        if (this.rig.mode === 'standing') this.rig.sit(this.camera);
-        else this.rig.stand(this.camera);
-        break;
     }
   }
 
-  /** Aktionen von den Filzfeldern auf dieselbe Ausführung leiten. */
-  private runFeltAction(action: FeltAction): void {
-    switch (action.kind) {
-      case 'play':
-        this.runAction({ kind: 'play', action: action.action });
-        break;
-      case 'insurance':
-        this.runAction({ kind: 'insurance', take: action.take });
-        break;
-      case 'bet':
-        this.runAction({ kind: 'bet', amount: action.amount });
-        break;
-      case 'clearBet':
-        this.runAction({ kind: 'clearBet' });
-        break;
-      case 'deal':
-        this.runAction({ kind: 'deal' });
-        break;
-    }
+  /** Aufstehen bzw. hinsetzen – braucht die aktuelle Kamerapose. */
+  private toggleStance(): void {
+    if (this.rig.mode === 'standing') this.rig.sit(this.camera);
+    else this.rig.stand(this.camera);
+  }
+
+  /** Einen Jeton aus dem Tablett auf das Einsatzfeld legen. */
+  private placeChip(value: number): void {
+    if (this.game.phase !== 'betting') return;
+    this.game.addToBet(value);
+  }
+
+  /** Tablettinhalt = Guthaben abzüglich dessen, was schon gesetzt ist. */
+  private syncRack(): void {
+    const g = this.game;
+    const held = g.phase === 'betting' ? g.bankroll - g.bet : g.bankroll;
+    this.rack.setBankroll(Math.max(0, held));
+  }
+
+  /** Tischeinstellungen aus dem Armmenü übernehmen. */
+  private applyTableSettings(t: TableSettings): void {
+    this.console.setAdviceVisible(t.advice);
+    this.game.setRules({
+      hitSoft17: t.hitSoft17,
+      surrender: t.surrender,
+      insurance: t.insurance,
+    });
   }
 
   /**
    * Hände gegen die Filzfelder prüfen. Getastet wird mit dem Griff-Raum, also
    * ungefähr dort, wo die Faust sitzt – das trifft sich am natürlichsten.
    */
-  private updateFeltControls(dt: number): void {
+  private updateTouch(dt: number): void {
     if (!this.renderer.xr.isPresenting) return;
-    this.felt.tick(dt);
+    this.console.tick(dt);
+    this.rack.tick(dt);
+
     for (let i = 0; i < this.controllers.pairs.length; i++) {
       const pair = this.controllers.pairs[i];
       if (!pair || pair.handedness === 'none') {
-        this.felt.release(i);
+        this.console.release(i);
+        this.rack.release(i);
         continue;
       }
       _handPos.setFromMatrixPosition(pair.grip.matrixWorld);
-      const action = this.felt.probe(i, _handPos);
+
+      const action = this.console.probe(i, _handPos);
       if (action) {
         this.input.pulse(pair.handedness, 0.7, 55);
-        this.runFeltAction(action);
+        this.runAction(action);
+      }
+
+      const chip = this.rack.probe(i, _handPos);
+      if (chip > 0) {
+        this.input.pulse(pair.handedness, 0.55, 40);
+        this.placeChip(chip);
       }
     }
-    // Beim Überfahren eines Feldes einmal kurz anstoßen.
-    const hover = this.felt.hoveredId;
-    if (hover !== this.lastFeltHover) {
-      this.lastFeltHover = hover;
+
+    // Beim Überfahren eines Feldes oder Stapels einmal kurz anstoßen.
+    const hover = this.console.hoveredId ?? (this.rack.hoveredValue ? `chip${this.rack.hoveredValue}` : null);
+    if (hover !== this.lastHover) {
+      this.lastHover = hover;
       if (hover) {
         for (const pair of this.controllers.pairs) {
           if (pair.handedness !== 'none') this.input.pulse(pair.handedness, 0.18, 18);
@@ -364,7 +393,7 @@ export class App {
 
   /** Zeigen und Klicken auf die Tafeln – in VR und am Desktop. */
   private updatePointer(): void {
-    const target = this.panel.mesh;
+    const target = this.console.zonesMesh;
     let u: number | null = null;
     let v: number | null = null;
     let triggered = false;
@@ -410,9 +439,7 @@ export class App {
       if (wristTrigger && wristU !== null && wristV !== null) {
         if (this.wrist.activate(wristU, wristV)) {
           this.input.pulse('right', 0.5, 30);
-          if (this.wrist.consumeStanceToggle()) {
-            this.runAction({ kind: 'toggleStance' });
-          }
+          if (this.wrist.consumeStanceToggle()) this.toggleStance();
           return;
         }
       }
@@ -425,9 +452,9 @@ export class App {
       if (this.pointer.consumeClick() && hit) triggered = true;
     }
 
-    this.panel.hover(u, v);
+    this.console.hoverUV(u, v);
     if (triggered && u !== null && v !== null) {
-      const action = this.panel.activate(u, v);
+      const action = this.console.activateUV(u, v);
       if (action) this.runAction(action);
     }
   }
@@ -461,21 +488,23 @@ export class App {
       // brauchen wir sie jetzt.
       this.rig.root.updateMatrixWorld(true);
       this.attachWristMenu();
+      // Y bzw. B klappt das Armmenü auf und wieder zu.
+      if (this.input.pressedEither('secondary')) this.wrist.toggle();
       this.locomotion.update(dt, this.camera);
       this.wrist.update(dt, this.camera);
     }
 
     this.game.update(dt);
     this.view.update(dt);
-    this.felt.update();
-    this.updateFeltControls(dt);
+    this.console.update();
+    this.rack.update();
+    this.updateTouch(dt);
 
     if (this.messageTimer > 0) {
       this.messageTimer -= dt;
-      if (this.messageTimer <= 0) this.panel.setMessage('');
+      if (this.messageTimer <= 0) this.console.setMessage('');
     }
     this.updatePointer();
-    this.panel.update();
 
     this.desktop.update();
     this.renderer.render(this.scene, this.camera);
@@ -500,8 +529,8 @@ export class App {
     window.removeEventListener('keydown', this.handleKey);
     this.pointer.dispose();
     this.wrist.dispose();
-    this.felt.dispose();
-    this.panel.dispose();
+    this.console.dispose();
+    this.rack.dispose();
     this.view.dispose();
     this.locomotion.dispose();
     this.desktop.dispose();

@@ -19,7 +19,7 @@ export const CHIP_RADIUS = 0.0195;
 export const CHIP_HEIGHT = 0.0033;
 
 /** Farbe je Stückelung – die üblichen Casinofarben. */
-const CHIP_COLORS: Readonly<Record<number, number>> = {
+export const CHIP_COLORS: Readonly<Record<number, number>> = {
   5: 0xc2182b,
   25: 0x1f7a44,
   100: 0x1a1a1f,

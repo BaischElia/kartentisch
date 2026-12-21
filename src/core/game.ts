@@ -6,9 +6,11 @@ import { Shoe } from './shoe';
 
 /**
  * Spielzustände. Der Ablauf ist linear:
- * betting -> dealing -> insurance? -> playerTurn -> dealerTurn -> payout -> betting
+ * buyin -> betting -> dealing -> insurance? -> playerTurn -> dealerTurn ->
+ * payout -> betting. Ist das Guthaben aufgebraucht, geht es zurück auf buyin.
  */
 export type Phase =
+  | 'buyin'
   | 'betting'
   | 'dealing'
   | 'insurance'
@@ -55,6 +57,9 @@ export interface GameEvents {
   message: { text: string };
 }
 
+/** Beträge, die am Kassenfenster angeboten werden. */
+const BUY_IN_OPTIONS: readonly number[] = [200, 500, 1000, 2500];
+
 /** Zeitkonstanten des Ablaufs in Sekunden. Die Animationen richten sich danach. */
 const T_DEAL_INTERVAL = 0.34;
 const T_BEFORE_PEEK = 0.45;
@@ -73,10 +78,11 @@ const T_SHUFFLE = 1.8;
  */
 export class Game {
   readonly events = new Emitter<GameEvents>();
-  readonly rules: Rules;
+  /** Hausregeln. Änderungen greifen erst ab der nächsten Runde. */
+  rules: Rules;
 
   private readonly shoe: Shoe;
-  private _phase: Phase = 'betting';
+  private _phase: Phase = 'buyin';
   private _bankroll: number;
   private _bet: number;
   private _hands: PlayerHand[] = [];
@@ -93,9 +99,47 @@ export class Game {
 
   constructor(options: { rules?: Partial<Rules>; bankroll?: number; seed?: number } = {}) {
     this.rules = { ...DEFAULT_RULES, ...options.rules };
-    this._bankroll = options.bankroll ?? 500;
-    this._bet = this.rules.minBet;
     this.shoe = new Shoe(this.rules.decks, this.rules.penetration, options.seed);
+    // Ohne vorgegebenes Guthaben beginnt die Sitzung am Kassenfenster.
+    if (options.bankroll !== undefined) {
+      this._bankroll = options.bankroll;
+      this._bet = 0;
+      this._phase = 'betting';
+    } else {
+      this._bankroll = 0;
+      this._bet = 0;
+      this._phase = 'buyin';
+    }
+  }
+
+  /**
+   * Hausregeln ändern. Nur außerhalb einer laufenden Runde, sonst würden
+   * mitten im Zug andere Regeln gelten als beim Austeilen.
+   */
+  setRules(patch: Partial<Rules>): boolean {
+    if (this._phase !== 'betting' && this._phase !== 'buyin') return false;
+    this.rules = { ...this.rules, ...patch };
+    return true;
+  }
+
+  /**
+   * Jetons kaufen. Setzt das Guthaben und eröffnet die Einsatzphase.
+   * Nur am Anfang oder wenn das Guthaben aufgebraucht ist.
+   */
+  buyIn(amount: number): boolean {
+    if (this._phase !== 'buyin' || amount <= 0) return false;
+    this._bankroll += amount;
+    this._bet = 0;
+    this.events.emit('bankrollChanged', { bankroll: this._bankroll });
+    this.events.emit('betChanged', { bet: 0 });
+    this.events.emit('message', { text: `${amount} Jetons gekauft` });
+    this.setPhase('betting');
+    return true;
+  }
+
+  /** Die angebotenen Kaufbeträge. */
+  get buyInOptions(): readonly number[] {
+    return BUY_IN_OPTIONS;
   }
 
   // --- Lesezugriff für UI und Darstellung ---------------------------------
@@ -172,6 +216,17 @@ export class Game {
     if (this._phase !== 'betting') return;
     this._bet = 0;
     this.events.emit('betChanged', { bet: 0 });
+  }
+
+  /**
+   * Einen einzelnen Jeton wieder vom Einsatzfeld nehmen.
+   * Gibt den Wert zurück, der entfernt wurde, sonst 0.
+   */
+  removeFromBet(amount: number): number {
+    if (this._phase !== 'betting' || amount <= 0 || this._bet < amount) return 0;
+    this._bet -= amount;
+    this.events.emit('betChanged', { bet: this._bet });
+    return amount;
   }
 
   setBet(amount: number): void {
@@ -587,6 +642,11 @@ export class Game {
     // Einsatz der letzten Runde beibehalten, soweit das Guthaben reicht.
     this._bet = Math.min(this._bet, this._bankroll);
     this.events.emit('betChanged', { bet: this._bet });
+    if (this._bankroll < this.rules.minBet) {
+      this.events.emit('message', { text: 'Guthaben leer – neu kaufen' });
+      this.setPhase('buyin');
+      return;
+    }
     this.setPhase('betting');
   }
 
