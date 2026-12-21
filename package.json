@@ -1,0 +1,25 @@
+{
+  "name": "royal-blackjack-vr",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "WebXR-Blackjack fuer Meta Quest 3",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "@vitejs/plugin-basic-ssl": "^2.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vitest": "^2.1.8"
+  }
+}

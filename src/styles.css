@@ -1,0 +1,122 @@
+:root {
+  --gold: #c9a44c;
+  --gold-dim: #8c7334;
+  --ink: #0b0906;
+  --cream: #efe4cd;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #070605;
+  color: var(--cream);
+  font-family: 'Trebuchet MS', 'Gill Sans', system-ui, sans-serif;
+  touch-action: none;
+}
+
+canvas { display: block; }
+
+#boot-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 40%, rgba(40, 26, 12, 0.82), rgba(5, 4, 3, 0.95) 70%);
+  z-index: 10;
+  transition: opacity 420ms ease-out;
+}
+
+#boot-overlay.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-card {
+  text-align: center;
+  padding: 2.4rem 3rem;
+  border: 1px solid var(--gold-dim);
+  border-radius: 10px;
+  background: rgba(12, 9, 6, 0.72);
+  box-shadow: 0 0 60px rgba(201, 164, 76, 0.12);
+  max-width: min(92vw, 34rem);
+}
+
+.boot-card h1 {
+  margin: 0;
+  font-size: clamp(1.7rem, 6vw, 2.6rem);
+  letter-spacing: 0.06em;
+  color: var(--gold);
+  text-transform: uppercase;
+}
+
+.boot-card h1 .vr {
+  display: inline-block;
+  margin-left: 0.5ch;
+  font-size: 0.5em;
+  vertical-align: super;
+  letter-spacing: 0.2em;
+  color: var(--cream);
+}
+
+.tagline {
+  margin: 0.2rem 0 1.6rem;
+  opacity: 0.72;
+  font-size: 0.95rem;
+}
+
+button.xr-button {
+  appearance: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 1.05rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0.85rem 2.2rem;
+  color: var(--ink);
+  background: linear-gradient(180deg, #e3c672, var(--gold) 55%, #9c7d33);
+  border: none;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  transition: transform 120ms ease-out, filter 120ms ease-out;
+}
+
+button.xr-button:hover { filter: brightness(1.1); transform: translateY(-1px); }
+button.xr-button:active { transform: translateY(1px); }
+button.xr-button[disabled] {
+  cursor: default;
+  filter: grayscale(0.8) brightness(0.6);
+  box-shadow: none;
+}
+
+.status { margin: 1rem 0 0; font-size: 0.85rem; opacity: 0.66; min-height: 1.2em; }
+.hint { margin: 1.4rem 0 0; font-size: 0.75rem; opacity: 0.42; }
+
+kbd {
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 0.35em;
+  font-size: 0.9em;
+}
+
+/* Performance-Overlay (nur Desktop; in VR gibt es ein In-World-Panel) */
+#perf-overlay {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 20;
+  padding: 6px 9px;
+  font: 11px/1.45 ui-monospace, 'SF Mono', Menlo, monospace;
+  color: #b9f6c5;
+  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(185, 246, 197, 0.25);
+  border-radius: 4px;
+  white-space: pre;
+  pointer-events: none;
+}
+
+#perf-overlay.hidden { display: none; }
