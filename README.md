@@ -4,7 +4,8 @@ WebXR-Blackjack für den Meta Quest 3 Browser. Three.js + TypeScript, keine
 Game-Engine, keine heruntergeladenen Assets – Karten, Jetons, Filz und UI
 entstehen prozedural (Canvas → Texture).
 
-**Status: Phase 1 (Fundament) abgeschlossen.**
+**Status: spielbar.** Vollstaendige Blackjack-Regeln, Karten und Jetons auf
+dem Tisch, In-World-Bedienfeld und freie Fortbewegung in VR.
 
 ---
 
@@ -55,29 +56,64 @@ behandelt der Browser die Seite als sicheren Kontext.
 
 ## Steuerung
 
-**In VR**
+**In VR (Quest Touch)**
 
-| Eingabe                   | Wirkung                                  |
-| ------------------------- | ---------------------------------------- |
-| Grip/Squeeze (Controller)  | Sitzposition neu zentrieren (Recenter)   |
+| Eingabe              | Wirkung                                            |
+| -------------------- | -------------------------------------------------- |
+| Linker Stick         | Laufen und seitwaerts treten (nur im Stehen)        |
+| Rechter Stick links/rechts | Drehen (Sprungdrehung, 30 Grad je Schritt)    |
+| X / A                | Hinsetzen bzw. aufstehen                            |
+| Trigger              | Knopf am Bedienfeld druecken                        |
+| Grip / Squeeze       | Sitzposition neu zentrieren                         |
 
-Beim Betreten der Session wird der Spieler automatisch auf seinen Sitz
-gesetzt: Das Rig misst die reale Kopfpose und verschiebt sich so, dass der
-Kopf auf der Sitzposition liegt und der Blick zum Dealer zeigt. Dadurch ist
-es egal, wo und wie hoch man in der Realität sitzt.
+Beim Betreten der Session sitzt man am Tisch. Das Rig misst die reale
+Kopfpose und verschiebt sich so, dass der Kopf auf der Sitzposition liegt und
+der Blick zum Dealer zeigt. Dadurch ist es egal, wo und wie hoch man in der
+Realitaet sitzt. Wer aufsteht, bewegt sich frei durch die Lounge; Waende und
+Tischplatte sind dabei undurchdringlich.
+
+Beim Laufen blendet ein Tunnelblick die Peripherie ab. Das mindert
+Reisekrankheit und laesst sich in `xr/Locomotion.ts` ueber
+`DEFAULT_LOCOMOTION` abschalten, ebenso wie die Sprungdrehung zugunsten einer
+stufenlosen Drehung.
 
 **Desktop-Fallback**
 
-| Taste / Maus | Wirkung                                 |
-| ------------ | --------------------------------------- |
-| Maus ziehen  | Umsehen (OrbitControls)                 |
-| Mausrad      | Zoom                                    |
-| `P`          | Performance-Overlay ein/aus             |
-| `R`          | Recenter                                |
-| `1`–`5`      | Sitzplatz wechseln                      |
+| Taste / Maus  | Wirkung                                  |
+| ------------- | ---------------------------------------- |
+| Maus ziehen   | Umsehen (OrbitControls)                  |
+| Mausrad       | Zoom                                     |
+| Linksklick    | Knopf am Bedienfeld druecken             |
+| `Leertaste`   | Geben                                    |
+| `H` / `S`     | Karte / Stehen                           |
+| `D` / `T`     | Verdoppeln / Teilen                      |
+| `Y` / `N`     | Versicherung annehmen / ablehnen         |
+| `E` / `Q`     | Einsatz +25 / Einsatz loeschen           |
+| `P`           | Performance-Overlay ein/aus              |
+| `R`           | Recenter                                 |
+| `1`-`5`       | Sitzplatz wechseln                       |
 
-Entwicklungs-Shortcut: `https://localhost:5173/#scene` überspringt den
+Entwicklungs-Shortcut: `https://localhost:5173/#scene` ueberspringt den
 Startbildschirm und blendet das Performance-Overlay direkt ein.
+
+## Spielregeln
+
+Voreingestellt ist ein uebliches 6-Deck-Shoe-Spiel; alles steht in
+`core/rules.ts` und laesst sich dort aendern.
+
+| Regel                  | Voreinstellung    |
+| ---------------------- | ----------------- |
+| Decks                  | 6, Cut Card bei ~75 % |
+| Dealer auf Soft 17     | steht (S17)       |
+| Blackjack zahlt        | 3:2               |
+| Double After Split     | erlaubt           |
+| Splits                 | bis zu 4 Haende   |
+| Gesplittete Asse       | genau eine Karte  |
+| Versicherung           | angeboten, zahlt 2:1 |
+| Surrender              | aus               |
+| Einsatz                | 5 bis 500         |
+
+Der Tipp-Knopf zeigt den Zug der Basic Strategy fuer die aktuelle Hand.
 
 ## Architektur
 
@@ -87,14 +123,14 @@ vom autoritativen Server benutzt werden kann.
 
 ```
 /src
-  /core        reine Spiellogik (kein Three.js)        – Phase 2
-  /net         Transport-Layer (lokal / online)        – Phase 6/7
+  /core        reine Spiellogik (kein Three.js)
+  /net         Transport-Layer (lokal / online)        – offen
   /scene       Raum, Tisch, Licht, prozedurale Texturen
-  /objects     Karten, Chips, Shoe, Discard Tray       – Phase 3/4
-  /xr          XR-Session, Rig, Controller-Input
-  /ui          In-World-Panels                         – Phase 5
-  /audio       Spatial Audio                           – Phase 8
-  /fx          Tweens, Partikel                        – Phase 8
+  /objects     Karten, Chips, Layout auf dem Filz
+  /xr          XR-Session, Rig, Fortbewegung, Controller-Input
+  /ui          In-World-Panel und Zeigegeraet
+  /audio       Spatial Audio                           – offen
+  /fx          Tweens, Partikel                        – offen
   /perf        Performance-Monitor, Qualitätsstufen
   /desktop     Maus-Fallback zum Entwickeln
 ```
@@ -150,10 +186,11 @@ Texturgrößen werden beim Start festgelegt; eine Änderung zur Laufzeit wirkt
 auf Framebuffer-Skalierung, Pixel-Ratio und Deko, nicht auf schon erzeugte
 Texturen.
 
-## Nächste Phase
+## Nächste Schritte
 
-Phase 2: die komplette Spiellogik in `/src/core` – Shoe mit seedbarem RNG und
-Cut-Card, Hand-Bewertung, Regeln (H17/S17, Double, Split, Insurance,
-Surrender), State Machine `Lobby → Betting → Dealing → InsuranceCheck →
-PlayerTurns → DealerTurn → Payout → Cleanup`, Payouts und Basic-Strategy-Bot –
-vollständig headless und per Vitest abgedeckt.
+* Spatial Audio: Kartenrascheln, Jetonklirren, Raumton.
+* Jetons und Karten wirklich greifen statt ueber Knoepfe setzen.
+* Bot-Mitspieler auf den uebrigen vier Plaetzen (`core/strategy.ts` liefert
+  die Zuege bereits).
+* Mehrspieler ueber `/src/net` mit autoritativem Server; der Shoe braucht
+  dafuer nur seinen Seed zu uebertragen.

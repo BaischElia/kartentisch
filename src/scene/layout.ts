@@ -66,8 +66,10 @@ function buildSeats(): readonly SeatLayout[] {
       index: i,
       eye: [ex, SEATED_EYE_HEIGHT, ez],
       betSpot: [bx, TABLE_HEIGHT, bz],
-      // Blick zur Tischmitte/Dealer.
-      yaw: Math.atan2(-ex, -ez),
+      // Blick zur Tischmitte/Dealer. three.js dreht (0,0,-1) um die Y-Achse,
+      // die Blickrichtung ist also (-sin(yaw), -cos(yaw)). Damit sie vom Sitz
+      // (ex, ez) zum Ursprung zeigt, muss sin(yaw)=ex und cos(yaw)=ez gelten.
+      yaw: Math.atan2(ex, ez),
     });
   }
   return seats;

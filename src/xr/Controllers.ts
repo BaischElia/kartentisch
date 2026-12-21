@@ -17,6 +17,10 @@ export interface ControllerPair {
   readonly ray: Group;
   /** Griff-Raum (gripSpace) – für Greifen von Chips und Karten. */
   readonly grip: Group;
+  /** Welche Hand das Gerät hält; erst nach `connected` bekannt. */
+  handedness: 'left' | 'right' | 'none';
+  /** Sichtbare Länge des Strahls – wird auf den Treffer gekürzt. */
+  readonly pointer: Line;
 }
 
 /**
@@ -61,18 +65,49 @@ export class Controllers {
       stub.frustumCulled = false;
       grip.add(stub);
 
+      const pair: ControllerPair = {
+        ray: ray as Group,
+        grip: grip as Group,
+        handedness: 'none',
+        pointer: line,
+      };
+
       // Strahl nur zeigen, solange der Controller verbunden ist.
-      ray.addEventListener('connected', () => { ray.visible = true; grip.visible = true; });
-      ray.addEventListener('disconnected', () => { ray.visible = false; grip.visible = false; });
+      ray.addEventListener('connected', (event) => {
+        ray.visible = true;
+        grip.visible = true;
+        // `event.data` ist die XRInputSource und kennt die Händigkeit.
+        const source = (event as unknown as { data?: XRInputSource }).data;
+        const hand = source?.handedness;
+        pair.handedness = hand === 'left' || hand === 'right' ? hand : 'none';
+      });
+      ray.addEventListener('disconnected', () => {
+        ray.visible = false;
+        grip.visible = false;
+        pair.handedness = 'none';
+      });
       ray.visible = false;
       grip.visible = false;
 
-      // Squeeze = Recenter-Shortcut, solange es noch kein Menü gibt.
+      // Squeeze = Recenter-Shortcut.
       ray.addEventListener('squeezestart', () => onSqueeze(i));
 
       this.root.add(ray, grip);
-      this.pairs.push({ ray: ray as Group, grip: grip as Group });
+      this.pairs.push(pair);
     }
+  }
+
+  /**
+   * Strahllänge eines Controllers setzen. Ohne Treffer bleibt er auf voller
+   * Länge; trifft er das Panel, endet er genau dort – das macht das Zielen
+   * erheblich einfacher.
+   */
+  setRayLength(index: number, meters: number): void {
+    const pair = this.pairs[index];
+    if (!pair) return;
+    // Die Linie ist 1.6 m lang modelliert; skalieren ist billiger als neu
+    // aufzubauen.
+    pair.pointer.scale.z = Math.max(0.05, meters / 1.6);
   }
 
   /** In das Rig einhängen, damit die Controller mit dem Spieler mitwandern. */
