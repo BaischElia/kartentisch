@@ -1,5 +1,4 @@
 import {
-  BoxGeometry,
   BufferAttribute,
   Euler,
   Mesh,
@@ -7,26 +6,21 @@ import {
   Object3D,
   Quaternion,
   Vector3,
+  type BufferGeometry,
   type Texture,
 } from 'three';
 import type { Card } from '../core/cards';
-import { BACK_INDEX, EDGE_INDEX, cellUV } from './CardAtlas';
-import {
-  CARD_LENGTH,
-  CARD_THICKNESS,
-  CARD_WIDTH,
-  shoeExit,
-  type Placement,
-} from './handLayout';
+import { applyCardUVs, createCardGeometry } from './CardGeometry';
+import { shoeExit, type Placement } from './handLayout';
 
 /**
  * Darstellung der Karten.
  *
- * Jede Karte ist ein flacher Quader. Die Deckfläche zeigt das Blatt, die
- * Unterseite die Rückseite, die Schnittkanten eine einfarbige Zelle – alles
- * aus demselben Atlas, deshalb teilen sich alle Karten ein Material und eine
- * Textur. Die Blattzuordnung steckt allein in den UV-Koordinaten, die beim
- * Austeilen neu geschrieben werden.
+ * Jede Karte ist ein extrudiertes abgerundetes Rechteck. Die Deckfläche zeigt
+ * das Blatt, die Unterseite die Rückseite, die umlaufende Schnittkante eine
+ * einfarbige Zelle – alles aus demselben Atlas, deshalb teilen sich alle
+ * Karten ein Material und eine Textur. Die Blattzuordnung steckt allein in den
+ * UV-Koordinaten, die beim Austeilen neu geschrieben werden.
  *
  * Die Meshes stammen aus einem festen Pool. Während einer Runde entsteht so
  * kein einziges neues Objekt, und am Rundenende wird nichts weggeworfen.
@@ -45,7 +39,7 @@ const _qTo = new Quaternion();
 
 interface CardSlot {
   readonly mesh: Mesh;
-  readonly geometry: BoxGeometry;
+  readonly geometry: BufferGeometry;
   active: boolean;
   /** Fortschritt der laufenden Bewegung, 1 = angekommen. */
   t: number;
@@ -64,18 +58,23 @@ export class Cards {
   private readonly material: MeshLambertMaterial;
   private readonly slots: CardSlot[] = [];
   private readonly byKey = new Map<string, CardSlot>();
+  /** Normierte UV-Koordinaten der Vorlage, Grundlage jeder Blattzuordnung. */
+  private readonly uvTemplate: Float32Array;
 
   constructor(atlas: Texture, capacity = 24) {
     this.root.name = 'Cards';
     this.material = new MeshLambertMaterial({ map: atlas });
 
+    const template = createCardGeometry();
+    this.uvTemplate = new Float32Array(
+      (template.getAttribute('uv') as BufferAttribute).array,
+    );
+
     for (let i = 0; i < capacity; i++) {
-      const geometry = new BoxGeometry(CARD_WIDTH, CARD_THICKNESS, CARD_LENGTH);
-      // Eigene UV-Kopie je Karte, damit das Blatt einzeln gesetzt werden kann.
-      geometry.setAttribute(
-        'uv',
-        new BufferAttribute(new Float32Array((geometry.getAttribute('uv') as BufferAttribute).array), 2),
-      );
+      // Positionen und Normalen werden geteilt, nur die UVs bekommt jede Karte
+      // für sich – das Blatt steckt ausschließlich dort.
+      const geometry = template.clone();
+      geometry.setAttribute('uv', new BufferAttribute(new Float32Array(this.uvTemplate), 2));
       const mesh = new Mesh(geometry, this.material);
       mesh.visible = false;
       mesh.frustumCulled = false;
@@ -95,6 +94,7 @@ export class Cards {
         faceUp: true,
       });
     }
+    template.dispose();
   }
 
   /** Eindeutiger Schlüssel einer Kartenposition im Spiel. */
@@ -117,7 +117,7 @@ export class Cards {
     if (!slot) return;
     this.byKey.set(Cards.key(handIndex, cardIndex), slot);
 
-    setCardUVs(slot.geometry, card.id);
+    applyCardUVs(slot.geometry, this.uvTemplate, card.id);
     slot.faceUp = faceUp;
     slot.mesh.visible = true;
 
@@ -240,68 +240,6 @@ export class Cards {
 function orientation(out: Quaternion, yaw: number, faceUp: boolean): Quaternion {
   _e.set(faceUp ? 0 : Math.PI, yaw, 0);
   return out.setFromEuler(_e);
-}
-
-/**
- * Schreibt die UV-Koordinaten einer Karte.
- *
- * BoxGeometry legt die Flächen in der Reihenfolge +X, -X, +Y, -Y, +Z, -Z ab,
- * je vier Eckpunkte. +Y ist die Deckfläche (das Blatt), -Y die Rückseite,
- * die übrigen vier sind die Schnittkanten.
- */
-function setCardUVs(geometry: BoxGeometry, cardId: number): void {
-  const uv = geometry.getAttribute('uv') as BufferAttribute;
-  const arr = uv.array as Float32Array;
-
-  const face = cellUV(cardId);
-  const back = cellUV(BACK_INDEX);
-  const edge = cellUV(EDGE_INDEX);
-  // Kanten bekommen einen Punkt mitten in der einfarbigen Zelle, damit die
-  // Filterung nie in eine Nachbarzelle greift.
-  const ex = (edge.u0 + edge.u1) / 2;
-  const ey = (edge.v0 + edge.v1) / 2;
-
-  for (let f = 0; f < 6; f++) {
-    const o = f * 8;
-    if (f === 2) {
-      // Deckfläche: so herum, dass der Kartenkopf in -Z der Karte liegt.
-      writeQuad(arr, o, face.u0, face.v0, face.u1, face.v1, false);
-    } else if (f === 3) {
-      // Unterseite: gespiegelt, sonst steht die Rückseite falsch herum.
-      writeQuad(arr, o, back.u0, back.v0, back.u1, back.v1, true);
-    } else {
-      for (let i = 0; i < 4; i++) {
-        arr[o + i * 2] = ex;
-        arr[o + i * 2 + 1] = ey;
-      }
-    }
-  }
-  uv.needsUpdate = true;
-}
-
-/**
- * Eckenreihenfolge einer BoxGeometry-Fläche: oben-links, oben-rechts,
- * unten-links, unten-rechts (im UV-Sinn).
- */
-function writeQuad(
-  arr: Float32Array,
-  o: number,
-  u0: number,
-  v0: number,
-  u1: number,
-  v1: number,
-  mirror: boolean,
-): void {
-  const a = mirror ? u1 : u0;
-  const b = mirror ? u0 : u1;
-  arr[o + 0] = a;
-  arr[o + 1] = v1;
-  arr[o + 2] = b;
-  arr[o + 3] = v1;
-  arr[o + 4] = a;
-  arr[o + 5] = v0;
-  arr[o + 6] = b;
-  arr[o + 7] = v0;
 }
 
 function easeOutCubic(t: number): number {
