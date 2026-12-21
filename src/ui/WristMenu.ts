@@ -82,6 +82,8 @@ export interface WristMenuDeps {
   readonly seatIndex: () => number;
   /** Eine Tischeinstellung hat sich geändert. */
   readonly onTableChange: (settings: TableSettings) => void;
+  /** Mitspieler neu auswürfeln. */
+  readonly onReroll: () => void;
 }
 
 export class WristMenu {
@@ -455,14 +457,15 @@ export class WristMenu {
         t.nameplates = !t.nameplates;
         break;
       case 'reroll':
-        // Die App erzeugt daraufhin neue Mitspieler.
+        // Neue Gesichter sind eine Änderung am Tisch wie jede andere.
+        this.deps.onReroll();
         break;
       default:
         tableChanged = false;
         break;
     }
 
-    if (tableChanged || id === 'reroll') {
+    if (tableChanged) {
       this.persist();
       this.deps.onTableChange(this.table);
     }

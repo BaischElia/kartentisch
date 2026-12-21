@@ -29,6 +29,7 @@ import { WristMenu, type TableSettings } from './ui/WristMenu';
 import { Pointer } from './ui/Pointer';
 import { FeltConsole, type ConsoleAction } from './objects/FeltConsole';
 import { ChipRack } from './objects/ChipRack';
+import { Companions } from './objects/Companions';
 
 /** Wiederverwendeter Puffer – im Loop darf nichts allokiert werden. */
 const _handPos = new Vector3();
@@ -61,6 +62,9 @@ export class App {
   private readonly view: GameView;
   private readonly console: FeltConsole;
   private readonly rack: ChipRack;
+  private readonly companions: Companions;
+  /** Seed der aktuellen Mitspielerrunde – steuert Namen und Aussehen. */
+  private companionSeed = 1;
   private readonly wrist: WristMenu;
   private readonly pointer: Pointer;
   /** Zuletzt hervorgehobenes Feld – ein Wechsel löst eine Vibration aus. */
@@ -115,7 +119,7 @@ export class App {
     // Ohne Startguthaben: die Sitzung beginnt am Kassenfenster.
     this.game = new Game();
     const atlas = buildCardAtlas(q.textureScale, anisotropy);
-    this.view = new GameView(this.game, atlas, this.rig.currentSeat);
+    this.view = new GameView(this.game, atlas);
     this.scene.add(this.view.root);
 
     // Die gesamte Bedienung liegt auf dem Tisch, nichts schwebt im Blickfeld.
@@ -127,6 +131,10 @@ export class App {
     this.rack = new ChipRack();
     this.rack.placeAt(this.rig.currentSeat);
     this.scene.add(this.rack.root);
+
+    // Mitspieler an den übrigen Plätzen.
+    this.companions = new Companions(this.game, q.textureScale);
+    this.scene.add(this.companions.root);
     // Das Tablett zeigt immer nur, was NICHT auf dem Einsatzfeld liegt,
     // sonst wären dieselben Jetons zweimal zu sehen.
     this.game.events.on('bankrollChanged', () => this.syncRack());
@@ -159,6 +167,11 @@ export class App {
         },
         seatIndex: () => this.rig.currentSeat.index,
         onTableChange: (t) => this.applyTableSettings(t),
+        onReroll: () => {
+          this.companionSeed = (this.companionSeed * 1664525 + 1013904223) >>> 0;
+          this.game.rerollCompanions(this.companionSeed);
+          this.companions.reroll(this.companionSeed);
+        },
       },
       q.textureScale,
     );
@@ -287,7 +300,11 @@ export class App {
   private setSeat(index: number): void {
     if (index < 0 || index >= SEATS.length) return;
     this.rig.setSeat(index);
-    this.view.setSeat(this.rig.currentSeat);
+    this.game.setHumanSeat(index);
+    // Die Mitspieler weichen auf andere Plätze aus.
+    this.game.setCompanions(this.pickCompanionSeats(this.wrist.table.companions), this.companionSeed);
+    this.companions.sync(this.companionSeed);
+    this.view.relayout();
     this.console.placeAt(this.rig.currentSeat);
     this.rack.placeAt(this.rig.currentSeat);
     if (this.renderer.xr.isPresenting) {
@@ -346,6 +363,26 @@ export class App {
       surrender: t.surrender,
       insurance: t.insurance,
     });
+    this.game.setCompanions(this.pickCompanionSeats(t.companions), this.companionSeed);
+    this.companions.sync(this.companionSeed);
+    this.companions.setNameplatesVisible(t.nameplates);
+    this.companions.setReactions(t.companionChatter);
+    this.view.relayout();
+  }
+
+  /**
+   * Welche Plätze die Mitspieler bekommen. Besetzt wird von außen nach innen,
+   * damit der eigene Platz nicht sofort eingekeilt ist.
+   */
+  private pickCompanionSeats(count: number): number[] {
+    const own = this.rig.currentSeat.index;
+    const order: number[] = [];
+    for (let d = SEATS.length; d > 0 && order.length < SEATS.length; d--) {
+      for (const s of [own - d, own + d]) {
+        if (s >= 0 && s < SEATS.length && s !== own && !order.includes(s)) order.push(s);
+      }
+    }
+    return order.slice(0, Math.max(0, Math.min(count, SEATS.length - 1))).sort((a, b) => a - b);
   }
 
   /**
@@ -496,6 +533,8 @@ export class App {
 
     this.game.update(dt);
     this.view.update(dt);
+    _handPos.setFromMatrixPosition(this.camera.matrixWorld);
+    this.companions.update(dt, _handPos);
     this.console.update();
     this.rack.update();
     this.updateTouch(dt);
@@ -531,6 +570,7 @@ export class App {
     this.wrist.dispose();
     this.console.dispose();
     this.rack.dispose();
+    this.companions.dispose();
     this.view.dispose();
     this.locomotion.dispose();
     this.desktop.dispose();

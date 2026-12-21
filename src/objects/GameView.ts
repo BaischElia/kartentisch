@@ -1,6 +1,6 @@
 import { Object3D, type Texture } from 'three';
-import type { Game } from '../core/game';
-import type { SeatLayout } from '../scene/layout';
+import { DEALER_SEAT, type Game } from '../core/game';
+import { SEATS, type SeatLayout } from '../scene/layout';
 import { Cards } from './Cards';
 import { Chips } from './Chips';
 import {
@@ -15,12 +15,11 @@ import {
  *
  * Die Logik kennt keine Meshes, die Darstellung kennt keine Regeln. Diese
  * Klasse hört auf die Ereignisse des Spiels und setzt Karten und Jetons
- * entsprechend. Dadurch bleibt `core/` headless testbar.
+ * entsprechend – für jeden Platz am Tisch, nicht nur für den eigenen.
  */
 
 /** Mehr Karten bekommt eine einzelne Hand realistisch nie. */
 const MAX_CARDS_PER_HAND = 12;
-const DEALER_HAND = -1;
 const DEALER_YAW = Math.PI;
 
 export class GameView {
@@ -28,34 +27,38 @@ export class GameView {
   private readonly cards: Cards;
   private readonly chips: Chips;
   private readonly unsubscribe: (() => void)[] = [];
-  private seat: SeatLayout;
 
-  constructor(private readonly game: Game, atlas: Texture, seat: SeatLayout) {
+  constructor(private readonly game: Game, atlas: Texture) {
     this.root.name = 'GameView';
-    this.seat = seat;
-    this.cards = new Cards(atlas);
-    this.chips = new Chips();
+    // Fünf Plätze mit bis zu vier Händen plus Dealerhand.
+    this.cards = new Cards(atlas, 52);
+    this.chips = new Chips(320);
     this.root.add(this.cards.root, this.chips.mesh);
 
     const e = game.events;
     this.unsubscribe.push(
       e.on('cardDealt', (p) => {
         const place =
-          p.handIndex === DEALER_HAND
+          p.seat === DEALER_SEAT
             ? dealerCardPlacement(p.cardIndex)
-            : playerCardPlacement(this.seat, p.handIndex, game.hands.length, p.cardIndex);
-        this.cards.deal(p.handIndex, p.cardIndex, p.card, p.faceUp, place);
+            : playerCardPlacement(
+                seatAt(p.seat),
+                p.handIndex,
+                this.handCount(p.seat),
+                p.cardIndex,
+              );
+        this.cards.deal(key(p.seat, p.handIndex), p.cardIndex, p.card, p.faceUp, place);
       }),
 
       e.on('holeRevealed', () => {
-        this.cards.flipFaceUp(DEALER_HAND, 1, DEALER_YAW);
+        this.cards.flipFaceUp(key(DEALER_SEAT, 0), 1, DEALER_YAW);
       }),
 
-      e.on('handSplit', (p) => this.applySplit(p.from, p.to)),
+      e.on('handSplit', (p) => this.applySplit(p.seat, p.from, p.to)),
 
       e.on('phaseChanged', (p) => {
         // Beim Wechsel in die Einsatzphase ist der Tisch abgeräumt.
-        if (p.phase === 'betting') {
+        if (p.phase === 'betting' || p.phase === 'buyin') {
           this.cards.clear();
           this.chips.clear();
         }
@@ -63,16 +66,16 @@ export class GameView {
       }),
 
       e.on('betChanged', () => this.refreshChips()),
+      e.on('spotBet', () => this.refreshChips()),
       e.on('bankrollChanged', () => this.refreshChips()),
     );
 
     this.refreshChips();
   }
 
-  /** Sitzwechsel: alles neu anordnen. */
-  setSeat(seat: SeatLayout): void {
-    this.seat = seat;
-    this.layoutPlayerCards();
+  /** Nach einem Sitzwechsel oder geänderter Besetzung alles neu anordnen. */
+  relayout(): void {
+    for (const spot of this.game.spots) this.layoutSpot(spot.seat);
     this.refreshChips();
   }
 
@@ -94,58 +97,85 @@ export class GameView {
 
   // --- Intern -----------------------------------------------------------------
 
+  private handCount(seat: number): number {
+    return Math.max(1, this.game.spotAt(seat)?.hands.length ?? 1);
+  }
+
   /**
-   * Nach einem Split rücken alle Hände ab `to` um eins nach hinten. Die
-   * Schlüssel müssen in absteigender Reihenfolge umgehängt werden, sonst
+   * Nach einem Split rücken alle Hände des Platzes ab `to` um eins nach
+   * hinten. Die Schlüssel müssen absteigend umgehängt werden, sonst
    * überschreibt eine Hand die nächste.
    */
-  private applySplit(from: number, to: number): void {
-    const highest = this.game.hands.length - 1;
+  private applySplit(seat: number, from: number, to: number): void {
+    const highest = this.handCount(seat) - 1;
     for (let hand = highest; hand >= to; hand--) {
       for (let card = 0; card < MAX_CARDS_PER_HAND; card++) {
-        this.cards.rekey(hand, card, hand + 1, card);
+        this.cards.rekey(key(seat, hand), card, key(seat, hand + 1), card);
       }
     }
     // Die abgelegte Karte war die zweite der Ursprungshand.
-    this.cards.rekey(from, 1, to, 0);
-    this.layoutPlayerCards();
+    this.cards.rekey(key(seat, from), 1, key(seat, to), 0);
+    this.layoutSpot(seat);
   }
 
-  /** Alle Spielerkarten an ihren aktuellen Platz schieben. */
-  private layoutPlayerCards(): void {
-    const count = this.game.hands.length;
-    for (let h = 0; h < count; h++) {
-      const hand = this.game.hands[h];
+  /** Alle Karten eines Platzes an ihren aktuellen Ort schieben. */
+  private layoutSpot(seat: number): void {
+    const spot = this.game.spotAt(seat);
+    if (!spot) return;
+    const count = Math.max(1, spot.hands.length);
+    const layout = seatAt(seat);
+    for (let h = 0; h < spot.hands.length; h++) {
+      const hand = spot.hands[h];
       if (!hand) continue;
       for (let c = 0; c < hand.cards.length; c++) {
-        this.cards.moveTo(h, c, playerCardPlacement(this.seat, h, count, c));
+        this.cards.moveTo(key(seat, h), c, playerCardPlacement(layout, h, count, c));
       }
     }
   }
 
-  /** Einsatzstapel und Versicherung neu setzen. */
+  /** Einsatzstapel und Versicherung aller Plätze neu setzen. */
   private refreshChips(): void {
     const g = this.game;
-    if (g.phase === 'betting') {
-      const p = betStackPosition(this.seat, 0, 1);
-      this.chips.setStack('bet0', g.bet, p.x, p.y, p.z);
-      this.chips.removeStack('insurance');
-      for (let i = 1; i < 4; i++) this.chips.removeStack(`bet${i}`);
-      return;
-    }
-
-    const count = Math.max(1, g.hands.length);
-    for (let i = 0; i < 4; i++) {
-      const hand = g.hands[i];
-      if (!hand) {
-        this.chips.removeStack(`bet${i}`);
+    for (const layout of SEATS) {
+      const spot = g.spotAt(layout.index);
+      if (!spot) {
+        // Leerer Platz: alles abräumen.
+        for (let i = 0; i < 4; i++) this.chips.removeStack(`bet${layout.index}:${i}`);
+        this.chips.removeStack(`ins${layout.index}`);
         continue;
       }
-      const p = betStackPosition(this.seat, i, count);
-      this.chips.setStack(`bet${i}`, hand.bet, p.x, p.y, p.z);
-    }
 
-    const ins = insuranceStackPosition(this.seat);
-    this.chips.setStack('insurance', g.insuranceBet, ins.x, ins.y, ins.z);
+      if (g.phase === 'betting' || g.phase === 'buyin') {
+        const p = betStackPosition(layout, 0, 1);
+        this.chips.setStack(`bet${layout.index}:0`, spot.bet, p.x, p.y, p.z);
+        for (let i = 1; i < 4; i++) this.chips.removeStack(`bet${layout.index}:${i}`);
+        this.chips.removeStack(`ins${layout.index}`);
+        continue;
+      }
+
+      const count = Math.max(1, spot.hands.length);
+      for (let i = 0; i < 4; i++) {
+        const hand = spot.hands[i];
+        if (!hand) {
+          this.chips.removeStack(`bet${layout.index}:${i}`);
+          continue;
+        }
+        const p = betStackPosition(layout, i, count);
+        this.chips.setStack(`bet${layout.index}:${i}`, hand.bet, p.x, p.y, p.z);
+      }
+
+      const ins = insuranceStackPosition(layout);
+      this.chips.setStack(`ins${layout.index}`, spot.insuranceBet, ins.x, ins.y, ins.z);
+    }
   }
+}
+
+/** Kartenschlüssel: ein Platz kann mehrere Hände haben. */
+function key(seat: number, handIndex: number): number {
+  // Dealer bekommt -1; die Plätze darüber eindeutige Zahlen.
+  return seat === DEALER_SEAT ? -1 : seat * 8 + handIndex;
+}
+
+function seatAt(index: number): SeatLayout {
+  return SEATS[index] ?? (SEATS[0] as SeatLayout);
 }

@@ -96,6 +96,19 @@ Tisch (Strategie-Tipp, S17/H17, Aufgeben, Versicherung, Sitzplatz), Leute
 (Anzahl Mitspieler, Reaktionen, Namensschilder) und Bild (Qualitaetsstufe).
 Bedient wird es mit dem Strahl der anderen Hand.
 
+**Mitspieler.** An den uebrigen Plaetzen sitzen Figuren, die wirklich
+mitspielen: Sie setzen selbst, bekommen reihum Karten und ziehen nach Basic
+Strategy. Ihre Eigenart ("solide", "vorsichtig", "draufgaenger",
+"aberglaeubisch") veraendert nur Einsatzhoehe und Bedenkzeit, nie die
+Spielstaerke - sonst wuerden sie sich beim Zuschauen sichtbar dumm verhalten.
+
+Die Figuren sind vollstaendig prozedural: Grundkoerper mit Vertexfarben,
+zusammengefuegt zu drei Meshes je Person (Rumpf, Kopf, rechte Hand) mit einem
+gemeinsamen Material, rund 1600 Dreiecke pro Figur. Sie atmen, schauen dorthin,
+wo gerade gespielt wird, klopfen beim Ziehen auf den Filz, wischen beim Stehen
+flach zur Seite und lehnen sich nach dem Ergebnis kurz vor oder zurueck. Ein
+Namensschild liegt flach auf dem Filz und zeigt Name, Handwert und Einsatz.
+
 **Desktop-Fallback**
 
 | Taste / Maus  | Wirkung                                  |
@@ -147,7 +160,7 @@ vom autoritativen Server benutzt werden kann.
   /core        reine Spiellogik (kein Three.js)
   /net         Transport-Layer (lokal / online)        – offen
   /scene       Raum, Tisch, Licht, prozedurale Texturen
-  /objects     Karten, Chips, Layout auf dem Filz
+  /objects     Karten, Chips, Figuren, Layout auf dem Filz
   /xr          XR-Session, Rig, Fortbewegung, Controller-Input
   /ui          In-World-Panel und Zeigegeraet
   /audio       Spatial Audio                           – offen
@@ -170,6 +183,15 @@ Bereits vorhanden:
 * `perf/` – Frametime-Messung ohne Allokationen, Overlay und automatische
   Qualitätsabsenkung.
 * `xr/` – Session-Handling, Sitz-Rig mit Recenter, minimale Controller.
+* `core/spots.ts` – ein Platz am Tisch: Kasse, Haende, Eigenart, eigener
+  Zufallsgenerator. Mensch und Mitspieler sind dasselbe Datenmodell; nur wer
+  entscheidet, unterscheidet sich.
+* `core/game.ts` – fuehrt beliebig viele Plaetze. Die bisherige Schnittstelle
+  (`hands`, `bet`, `bankroll`, `act`, …) zeigt weiterhin auf den eigenen Platz,
+  damit UI und Tests unveraendert bleiben.
+* `objects/CharacterBuilder.ts` – baut eine Figur aus Grundkoerpern und faerbt
+  sie ueber Vertexfarben. `objects/Companions.ts` belebt sie und zeichnet die
+  Namensschilder.
 
 ## Performance-Budget
 
@@ -211,7 +233,8 @@ Texturen.
 
 * Spatial Audio: Kartenrascheln, Jetonklirren, Raumton.
 * Jetons und Karten wirklich greifen statt ueber Knoepfe setzen.
-* Bot-Mitspieler auf den uebrigen vier Plaetzen (`core/strategy.ts` liefert
-  die Zuege bereits).
+* Schwebender Videoschirm fuer selbst gehostete Videos (`VideoTexture` auf
+  einem greifbaren Quad). YouTube geht in `immersive-vr` nicht: ein
+  Cross-Origin-Iframe laesst sich nicht als WebGL-Textur lesen.
 * Mehrspieler ueber `/src/net` mit autoritativem Server; der Shoe braucht
   dafuer nur seinen Seed zu uebertragen.
