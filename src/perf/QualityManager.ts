@@ -1,5 +1,11 @@
 import type { WebGLRenderer } from 'three';
-import { QUALITY_PRESETS, stepDown, type QualityLevel, type QualitySettings } from './quality';
+import {
+  QUALITY_ORDER,
+  QUALITY_PRESETS,
+  stepDown,
+  type QualityLevel,
+  type QualitySettings,
+} from './quality';
 import type { PerfMonitor } from './PerfMonitor';
 
 const STORAGE_KEY = 'rbvr.quality';
@@ -67,6 +73,17 @@ export class QualityManager {
    * Prüft pro Frame, ob heruntergeschaltet werden muss.
    * @param targetFps Zielbildrate (72 auf der Quest 3, sonst Displayrate)
    */
+  /**
+   * Nächste Stufe von Hand wählen (low -> medium -> high -> low).
+   * Die automatische Absenkung bleibt davon unberührt.
+   */
+  cycle(): QualityLevel {
+    const i = QUALITY_ORDER.indexOf(this.settings.level);
+    const next = QUALITY_ORDER[(i + 1) % QUALITY_ORDER.length] as QualityLevel;
+    this.apply(next, true);
+    return next;
+  }
+
   tick(now: number, monitor: PerfMonitor, targetFps: number): void {
     if (!monitor.isWarm || now < this.cooldownUntil) return;
     const budgetMs = 1000 / targetFps;

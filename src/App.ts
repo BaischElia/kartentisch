@@ -4,6 +4,7 @@ import {
   PerspectiveCamera,
   Scene,
   SRGBColorSpace,
+  Vector3,
   WebGLRenderer,
 } from 'three';
 import { Lighting } from './scene/Lighting';
@@ -25,7 +26,12 @@ import { buildCardAtlas } from './objects/CardAtlas';
 import { GameView } from './objects/GameView';
 import { DEFAULT_SEAT_INDEX } from './objects/handLayout';
 import { TablePanel, hintText, type PanelAction } from './ui/TablePanel';
+import { WristMenu } from './ui/WristMenu';
 import { Pointer } from './ui/Pointer';
+import { FeltControls, type FeltAction } from './objects/FeltControls';
+
+/** Wiederverwendeter Puffer – im Loop darf nichts allokiert werden. */
+const _handPos = new Vector3();
 
 /**
  * Hält Renderer, Szene, Spiel und den Render-Loop zusammen.
@@ -54,7 +60,11 @@ export class App {
   private readonly game: Game;
   private readonly view: GameView;
   private readonly panel: TablePanel;
+  private readonly felt: FeltControls;
+  private readonly wrist: WristMenu;
   private readonly pointer: Pointer;
+  /** Zuletzt hervorgehobenes Filzfeld – Wechsel löst eine Vibration aus. */
+  private lastFeltHover: string | null = null;
 
   /** Beim nächsten Frame mit gültiger XR-Pose neu zentrieren. */
   private recenterPending = false;
@@ -111,6 +121,11 @@ export class App {
     this.panel.placeAt(this.rig.currentSeat);
     this.scene.add(this.panel.root);
 
+    // Aktionsfelder auf dem Filz: antippen bzw. klopfen statt zeigen.
+    this.felt = new FeltControls(this.game, q.textureScale);
+    this.felt.placeAt(this.rig.currentSeat);
+    this.scene.add(this.felt.root);
+
     this.game.events.on('message', (p) => {
       this.panel.setMessage(p.text);
       this.messageTimer = 4;
@@ -124,6 +139,22 @@ export class App {
     this.input = new XRInput(this.renderer);
     this.locomotion = new Locomotion(this.rig, this.input, this.camera);
     this.pointer = new Pointer(this.renderer, this.camera);
+
+    // Einstellungen am Unterarm der linken Hand.
+    this.wrist = new WristMenu(
+      {
+        locomotion: this.locomotion,
+        quality: this.quality,
+        rig: this.rig,
+        setSeat: (i) => this.setSeat(i),
+        recenter: () => {
+          this.recenterPending = true;
+        },
+        seatIndex: () => this.rig.currentSeat.index,
+      },
+      q.textureScale,
+    );
+    this.attachWristMenu();
 
     this.desktop = new DesktopControls(this.camera, this.renderer);
     this.rig.placeForDesktop(this.camera);
@@ -225,10 +256,23 @@ export class App {
     if (!Number.isNaN(n) && n >= 1 && n <= SEATS.length) this.setSeat(n - 1);
   };
 
+  /**
+   * Das Armmenü hängt am Griff-Raum der linken Hand. Welcher der beiden
+   * Controller das ist, steht erst fest, wenn er sich verbunden hat.
+   */
+  private attachWristMenu(): void {
+    const left = this.controllers.pairs.find((p) => p.handedness === 'left');
+    const fallback = this.controllers.pairs[0];
+    const grip = left?.grip ?? fallback?.grip;
+    if (grip && this.wrist.root.parent !== grip) this.wrist.attachTo(grip);
+  }
+
   private setSeat(index: number): void {
+    if (index < 0 || index >= SEATS.length) return;
     this.rig.setSeat(index);
     this.view.setSeat(this.rig.currentSeat);
     this.panel.placeAt(this.rig.currentSeat);
+    this.felt.placeAt(this.rig.currentSeat);
     if (this.renderer.xr.isPresenting) {
       this.recenterPending = true;
     } else {
@@ -259,11 +303,66 @@ export class App {
         this.panel.setHint(hintText(this.game));
         break;
       case 'toggleStance':
+        if (this.rig.mode === 'standing') this.rig.sit(this.camera);
+        else this.rig.stand(this.camera);
         break;
     }
   }
 
-  /** Zeigen und Klicken auf das Panel – in VR und am Desktop. */
+  /** Aktionen von den Filzfeldern auf dieselbe Ausführung leiten. */
+  private runFeltAction(action: FeltAction): void {
+    switch (action.kind) {
+      case 'play':
+        this.runAction({ kind: 'play', action: action.action });
+        break;
+      case 'insurance':
+        this.runAction({ kind: 'insurance', take: action.take });
+        break;
+      case 'bet':
+        this.runAction({ kind: 'bet', amount: action.amount });
+        break;
+      case 'clearBet':
+        this.runAction({ kind: 'clearBet' });
+        break;
+      case 'deal':
+        this.runAction({ kind: 'deal' });
+        break;
+    }
+  }
+
+  /**
+   * Hände gegen die Filzfelder prüfen. Getastet wird mit dem Griff-Raum, also
+   * ungefähr dort, wo die Faust sitzt – das trifft sich am natürlichsten.
+   */
+  private updateFeltControls(dt: number): void {
+    if (!this.renderer.xr.isPresenting) return;
+    this.felt.tick(dt);
+    for (let i = 0; i < this.controllers.pairs.length; i++) {
+      const pair = this.controllers.pairs[i];
+      if (!pair || pair.handedness === 'none') {
+        this.felt.release(i);
+        continue;
+      }
+      _handPos.setFromMatrixPosition(pair.grip.matrixWorld);
+      const action = this.felt.probe(i, _handPos);
+      if (action) {
+        this.input.pulse(pair.handedness, 0.7, 55);
+        this.runFeltAction(action);
+      }
+    }
+    // Beim Überfahren eines Feldes einmal kurz anstoßen.
+    const hover = this.felt.hoveredId;
+    if (hover !== this.lastFeltHover) {
+      this.lastFeltHover = hover;
+      if (hover) {
+        for (const pair of this.controllers.pairs) {
+          if (pair.handedness !== 'none') this.input.pulse(pair.handedness, 0.18, 18);
+        }
+      }
+    }
+  }
+
+  /** Zeigen und Klicken auf die Tafeln – in VR und am Desktop. */
   private updatePointer(): void {
     const target = this.panel.mesh;
     let u: number | null = null;
@@ -271,9 +370,30 @@ export class App {
     let triggered = false;
 
     if (this.renderer.xr.isPresenting) {
+      // Das Armmenü hat Vorrang: Es liegt näher und verdeckt sonst nichts.
+      let wristU: number | null = null;
+      let wristV: number | null = null;
+      let wristTrigger = false;
+
       for (let i = 0; i < this.controllers.pairs.length; i++) {
         const pair = this.controllers.pairs[i];
         if (!pair || pair.handedness === 'none') continue;
+
+        if (this.wrist.open) {
+          // Mit der Hand zeigen, an der das Menü NICHT hängt.
+          const wristHit =
+            this.wrist.root.parent === pair.grip
+              ? null
+              : this.pointer.pickFrom(pair.ray, this.wrist.mesh);
+          if (wristHit && wristU === null) {
+            wristU = wristHit.u;
+            wristV = wristHit.v;
+            this.controllers.setRayLength(i, wristHit.distance);
+            if (this.input.pressed(pair.handedness, 'trigger')) wristTrigger = true;
+            continue;
+          }
+        }
+
         const hit = this.pointer.pickFrom(pair.ray, target);
         this.controllers.setRayLength(i, hit ? hit.distance : 1.6);
         if (!hit) continue;
@@ -283,6 +403,17 @@ export class App {
           u = hit.u;
           v = hit.v;
           if (this.input.pressed(pair.handedness, 'trigger')) triggered = true;
+        }
+      }
+
+      this.wrist.hover(wristU, wristV);
+      if (wristTrigger && wristU !== null && wristV !== null) {
+        if (this.wrist.activate(wristU, wristV)) {
+          this.input.pulse('right', 0.5, 30);
+          if (this.wrist.consumeStanceToggle()) {
+            this.runAction({ kind: 'toggleStance' });
+          }
+          return;
         }
       }
     } else {
@@ -324,10 +455,20 @@ export class App {
     }
 
     this.input.update();
-    if (this.renderer.xr.isPresenting) this.locomotion.update(dt, this.camera);
+    if (this.renderer.xr.isPresenting) {
+      // three aktualisiert die Controller-Posen vor diesem Rückruf, die
+      // Weltmatrizen aber erst beim Rendern. Fürs Antasten und fürs Armmenü
+      // brauchen wir sie jetzt.
+      this.rig.root.updateMatrixWorld(true);
+      this.attachWristMenu();
+      this.locomotion.update(dt, this.camera);
+      this.wrist.update(dt, this.camera);
+    }
 
     this.game.update(dt);
     this.view.update(dt);
+    this.felt.update();
+    this.updateFeltControls(dt);
 
     if (this.messageTimer > 0) {
       this.messageTimer -= dt;
@@ -358,6 +499,8 @@ export class App {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKey);
     this.pointer.dispose();
+    this.wrist.dispose();
+    this.felt.dispose();
     this.panel.dispose();
     this.view.dispose();
     this.locomotion.dispose();

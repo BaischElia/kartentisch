@@ -141,6 +141,26 @@ export class XRInput {
     s.justUp.fill(0);
   }
 
+  /**
+   * Kurzer Vibrationsimpuls an einer Hand.
+   *
+   * Das haptische Signal ist bei Feldern auf dem Tisch der entscheidende
+   * Unterschied: Ohne Rückmeldung weiß man nie, ob man wirklich getroffen hat.
+   * Nicht jedes Gerät meldet Aktuatoren, deshalb wird alles weggefangen.
+   */
+  pulse(hand: Hand, intensity = 0.4, durationMs = 35): void {
+    const session = this.renderer.xr.getSession();
+    if (!session) return;
+    for (const src of session.inputSources) {
+      if (src.handedness !== hand) continue;
+      const actuators = (src.gamepad as { hapticActuators?: { pulse?: (i: number, d: number) => Promise<boolean> }[] } | undefined)
+        ?.hapticActuators;
+      const actuator = actuators?.[0];
+      if (actuator?.pulse) void actuator.pulse(intensity, durationMs).catch(() => undefined);
+      return;
+    }
+  }
+
   /** Nach dem Sessionende alle Flanken löschen. */
   reset(): void {
     for (const s of [this.left, this.right]) {

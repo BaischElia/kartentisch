@@ -36,6 +36,7 @@ export interface PanelButton {
   tone?: 'neutral' | 'gold' | 'green' | 'red';
 }
 
+/** Voreinstellung der Zeichenfläche des Tischpanels. */
 export const PANEL_PX_W = 1024;
 export const PANEL_PX_H = 576;
 
@@ -43,6 +44,9 @@ export class Panel {
   readonly mesh: Mesh;
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
+  /** Logische Größe der Zeichenfläche, unabhängig von der Qualitätsstufe. */
+  readonly pxW: number;
+  readonly pxH: number;
   private readonly texture: CanvasTexture;
   private readonly material: MeshBasicMaterial;
   private readonly geometry: PlaneGeometry;
@@ -50,11 +54,14 @@ export class Panel {
   private buttons: PanelButton[] = [];
   private hovered: string | null = null;
   private dirty = true;
+  private opacity = 1;
 
-  constructor(widthMeters: number, scale = 1) {
+  constructor(widthMeters: number, scale = 1, pxW = PANEL_PX_W, pxH = PANEL_PX_H) {
+    this.pxW = pxW;
+    this.pxH = pxH;
     this.canvas = document.createElement('canvas');
-    this.canvas.width = Math.round(PANEL_PX_W * scale);
-    this.canvas.height = Math.round(PANEL_PX_H * scale);
+    this.canvas.width = Math.round(pxW * scale);
+    this.canvas.height = Math.round(pxH * scale);
     const ctx = this.canvas.getContext('2d');
     if (!ctx) throw new Error('2D-Kontext für das Panel nicht verfügbar');
     this.ctx = ctx;
@@ -75,7 +82,7 @@ export class Panel {
       fog: false,
     });
 
-    const h = (widthMeters * PANEL_PX_H) / PANEL_PX_W;
+    const h = (widthMeters * pxH) / pxW;
     this.geometry = new PlaneGeometry(widthMeters, h);
     this.mesh = new Mesh(this.geometry, this.material);
     this.mesh.name = 'Panel';
@@ -84,6 +91,14 @@ export class Panel {
 
   get map(): Texture {
     return this.texture;
+  }
+
+  /** Gesamtdeckkraft der Tafel, zum Ein- und Ausblenden. */
+  setOpacity(value: number): void {
+    const v = Math.min(1, Math.max(0, value));
+    if (Math.abs(v - this.opacity) < 0.004) return;
+    this.opacity = v;
+    this.material.opacity = v;
   }
 
   setButtons(buttons: PanelButton[]): void {
@@ -109,8 +124,8 @@ export class Panel {
    * v wird von unten gezählt, die Zeichenfläche von oben – daher gespiegelt.
    */
   hitTest(u: number, v: number): PanelButton | null {
-    const px = u * PANEL_PX_W;
-    const py = (1 - v) * PANEL_PX_H;
+    const px = u * this.pxW;
+    const py = (1 - v) * this.pxH;
     for (const b of this.buttons) {
       if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return b;
     }
@@ -134,10 +149,10 @@ export class Panel {
     this.dirty = false;
     const ctx = this.ctx;
 
-    ctx.clearRect(0, 0, PANEL_PX_W, PANEL_PX_H);
+    ctx.clearRect(0, 0, this.pxW, this.pxH);
 
     // Hintergrundtafel.
-    roundRect(ctx, 6, 6, PANEL_PX_W - 12, PANEL_PX_H - 12, 28);
+    roundRect(ctx, 6, 6, this.pxW - 12, this.pxH - 12, 28);
     ctx.fillStyle = 'rgba(14,12,10,0.88)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(217,182,95,0.55)';

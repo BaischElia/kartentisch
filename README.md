@@ -62,9 +62,25 @@ behandelt der Browser die Seite als sicheren Kontext.
 | -------------------- | -------------------------------------------------- |
 | Linker Stick         | Laufen und seitwaerts treten (nur im Stehen)        |
 | Rechter Stick links/rechts | Drehen (Sprungdrehung, 30 Grad je Schritt)    |
+| Auf den Filz klopfen | Aktionsfeld ausloesen (Karte, Stehen, ...)          |
+| Linkes Handgelenk drehen | Einstellungsmenue am Unterarm oeffnen           |
 | X / A                | Hinsetzen bzw. aufstehen                            |
-| Trigger              | Knopf am Bedienfeld druecken                        |
+| Trigger              | Knopf am Bedienfeld oder Armmenue druecken          |
 | Grip / Squeeze       | Sitzposition neu zentrieren                         |
+
+**Aktionen auf dem Filz.** Vor den eigenen Karten liegt ein Streifen mit
+beschrifteten Feldern. Man loest sie aus, indem man mit der Hand von oben
+hineinfaehrt und nach unten tippt - also auf den Filz klopft, wie am echten
+Tisch. Beim Ueberfahren und beim Treffer gibt der Controller einen kurzen
+Impuls; ohne diese Rueckmeldung trifft man in VR nur raten. Welche Felder
+liegen, haengt an der Phase: Chipwerte und "Geben" beim Einsatz, dann Karte,
+Stehen, Doppeln und Teilen.
+
+**Menue am Unterarm.** Dreht man das linke Handgelenk zu sich, blendet sich
+ueber dem Arm eine Tafel ein - wie der Blick auf eine Armbanduhr. Darin:
+aufstehen oder hinsetzen, zentrieren, Drehart (Sprung oder stufenlos),
+Tunnelblick, Laufgeschwindigkeit, Qualitaetsstufe und Sitzplatz. Bedient wird
+sie mit dem Strahl der anderen Hand. Dreht man den Arm weg, verschwindet sie.
 
 Beim Betreten der Session sitzt man am Tisch. Das Rig misst die reale
 Kopfpose und verschiebt sich so, dass der Kopf auf der Sitzposition liegt und
